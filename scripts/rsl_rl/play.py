@@ -140,7 +140,9 @@ def run(argv: list[str]) -> None:
             runner = create_rsl_rl_runner(env, agent_cfg)
             if args_cli.deterministic:
                 configure_seed(env_cfg.seed, torch_deterministic=True)
-            runner.load(resume_path)
+            # Playback needs the actor, not training optimizers or environment-sized AMP replay.
+            load_cfg = {"actor": True} if agent_cfg.class_name == "OnPolicyRunner" else None
+            runner.load(resume_path, load_cfg=load_cfg, map_location="cpu")
             policy = runner.get_inference_policy(device=env.unwrapped.device)
 
             export_policy(runner, agent_cfg, os.path.join(log_dir, "exported"))

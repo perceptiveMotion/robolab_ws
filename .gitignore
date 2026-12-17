@@ -14,3 +14,6 @@ wandb
 *.png
 *.mp4
 codex.md
+*.doc
+*.docx
+*.pdf

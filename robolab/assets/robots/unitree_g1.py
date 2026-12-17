@@ -81,7 +81,7 @@ G1_23DOF_LINKS = list(G1_23DOF_BODY_ORDER)
 
 G1_23DOF_CFG = ArticulationCfg(
     spawn=sim_utils.MjcfFileCfg(
-        asset_path=f"{ISAAC_DATA_DIR}/robots/unitree_g1_23dof/g1_23dof.xml",
+        asset_path=f"{ISAAC_DATA_DIR}/robots/unitree_g1_23dof/scene_g1_23dof.xml",
         usd_dir=preset(
             default=f"{ISAAC_DATA_DIR}/generated/g1_23dof/mujoco",
             isaacsim_physx=f"{ISAAC_DATA_DIR}/generated/g1_23dof/physx",

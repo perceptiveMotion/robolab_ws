@@ -2,7 +2,7 @@ r"""G1 23DoF 独立 Parkour 训练（远程 192.168.32.3）。
 
 仓库：/home/haitao/dev_thsHumanoidRobot_ws/robolab_ws
 任务：G1_23DoF-Parkour / G1_23DoF-Parkour-Play。
-资产：data/robots/unitree_g1_23dof/g1_23dof.xml，浮动 pelvis、23 个动作、24 个刚体。
+资产：data/robots/unitree_g1_23dof/scene_g1_23dof.xml，浮动 pelvis、23 个动作、24 个刚体。
 动作：data/motions/g1_23_amp，16 段 / 10865 帧，120 Hz，源四元数 wxyz。
 加载时按真实 joint_names 重排并转换为 SDK 的 xyzw；6 关键体顺序为双脚、
 双手腕、双膝，使用真实 Newton FK，不用旧机器人关键体或伪造缓存。
@@ -109,6 +109,23 @@ math_utils 启动错误修复：
     JIT 与原模型误差 0，ONNX 数值最大误差低于 6e-8。
     此项仅验证导出格式，不代表该两轮 smoke 权重可作为已收敛策略部署。
   - 正式 1024 环境 / 30000 次更新任务已保存 model_0.pt 并进入持续优化。
+
+深度相机目标网格命名修复：
+  启动时的 ValueError: Site 'ft_16' ... matched no builder bodies
+  来自相机自遮挡目标：刚体名为 torso_link，实际视觉网格名为
+  torso_link_23dof_rev_1_0，不能假设二者相同。
+  get_link_prim_targets 新增 mesh_names 映射；G1 配置显式指定躯干网格名。
+  保留相机、动态网格跟踪和其他调用者原有的默认命名规则，
+  不修改执行器 Kp/Kd、奖励或 PPO/AMP 超参数。
+  tests/test_g1_23_raycast_targets.py 按真实 MJCF 的主视觉网格名，
+  检查每个刚体的主视觉网格均恰好匹配一个相机目标。
+  在独立环境中运行 unittest discover，新增测试与原有关节镜像测试均通过。
+  物理 GPU1、2048 环境、原 train.py 入口完成两轮 PPO/AMP 更新，
+  共 98304 步；第二轮 value loss 56.5374，AMP discriminator loss 0.1271。
+  验证正常退出，保存 model_0.pt 和 model_1.pt；未启动 30000 轮长任务。
+  独立验证目录：
+  logs/rsl_rl/g1_23_mesh_target_smoke/2026-12-16_22-06-04_mesh_target_fix_smoke/
+  原训练命令继续使用，不需要禁用相机或修改 CUDA 设备编号。
 
 以上证明启动、仿真、优化及断点恢复可用，不代表已完成 30000 轮或步态已收敛。
 """

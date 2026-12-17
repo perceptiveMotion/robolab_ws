@@ -1,0 +1,14 @@
+<mujoco model="g1_23dof_velocity">
+  <include file="g1_23dof.xml"/>
+  <option timestep="0.002" integrator="implicitfast"/>
+  <sensor>
+    <framequat name="imu_quat" objtype="site" objname="imu_in_pelvis"/>
+    <gyro name="imu_gyro" site="imu_in_pelvis"/>
+    <accelerometer name="imu_acc" site="imu_in_pelvis"/>
+    <framepos name="frame_pos" objtype="site" objname="imu_in_pelvis"/>
+    <framelinvel name="frame_vel" objtype="site" objname="imu_in_pelvis"/>
+    <framequat name="secondary_imu_quat" objtype="site" objname="imu_in_torso"/>
+    <gyro name="secondary_imu_gyro" site="imu_in_torso"/>
+    <accelerometer name="secondary_imu_acc" site="imu_in_torso"/>
+  </sensor>
+</mujoco>

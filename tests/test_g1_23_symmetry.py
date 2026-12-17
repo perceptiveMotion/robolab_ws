@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class G1SymmetryTests(unittest.TestCase):
     def test_training_action_mirror_matches_robot_kinematics(self):
         model = mujoco.MjModel.from_xml_path(
-            str(ROOT / "data/robots/unitree_g1_23dof/g1_23dof.xml")
+            str(ROOT / "data/robots/unitree_g1_23dof/scene_g1_23dof.xml")
         )
         names = [model.joint(i).name for i in range(1, model.njnt)]
         spec = importlib.util.spec_from_file_location(

@@ -9,13 +9,13 @@ From the repository root, in ``conda activate mjlab``:
     python data/scripts/play_motion_dataset.py --headless --max_frames 240 --screenshot /tmp/g1.png
     python data/scripts/play_motion_dataset.py --xml /path/to/robot.xml --motion_data_dir /path/to/motions
 
-    python data/scripts/play_motion_dataset.py --xml /home/haitao/dev_visionMotion/robolab_ws/data/robots/unitree_g1_23dof/g1_23dof.xml
+    python data/scripts/play_motion_dataset.py --xml /home/haitao/dev_visionMotion/robolab_ws/data/robots/unitree_g1_23dof/scene_g1_23dof.xml
      --motion_data_dir /home/haitao/dev_visionMotion/robolab_ws/data/motions/g1_23_amp/move_back.pkl
 
-    python data/scripts/play_motion_dataset.py --xml /home/haitao/dev_visionMotion/robolab_ws/data/robots/unitree_g1_23dof/g1_23dof.xml --motion_data_dir /home/haitao/dev_visionMotion/robolab_ws/data/motions/g1_23_amp/move_back.pkl
+    python data/scripts/play_motion_dataset.py --xml /home/haitao/dev_visionMotion/robolab_ws/data/robots/unitree_g1_23dof/scene_g1_23dof.xml --motion_data_dir /home/haitao/dev_visionMotion/robolab_ws/data/motions/g1_23_amp/move_back.pkl
     
 
-Defaults use data/robots/unitree_g1_23dof/g1_23dof.xml and data/motions/g1_23_amp,
+Defaults use data/robots/unitree_g1_23dof/scene_g1_23dof.xml and data/motions/g1_23_amp,
 independently of the working directory. Explicit relative paths use the caller's
 working directory. Space pauses/resumes; brackets select the previous/next clip;
 closing the window exits. A graphical desktop is required unless --headless is used.
@@ -396,8 +396,8 @@ def main(argv: list[str] | None = None) -> int:
             "preserving joints within each body. Auto uses AMP/CSV XML order and BM IsaacLab order."
         ),
     )
-    parser.add_argument("--xml", type=Path, default=DATA_ROOT / "robots/unitree_g1_23dof/g1_23dof.xml",
-                        help="Robot XML (default: data/robots/unitree_g1_23dof/g1_23dof.xml beside scripts)")
+    parser.add_argument("--xml", type=Path, default=DATA_ROOT / "robots/unitree_g1_23dof/scene_g1_23dof.xml",
+                        help="Robot XML (default: data/robots/unitree_g1_23dof/scene_g1_23dof.xml beside scripts)")
     parser.add_argument("--motion_data_dir", type=Path, default=DATA_ROOT / "motions/g1_23_amp",
                         help="Dataset directory or single .pkl/.npz/.csv file (default: data/motions/g1_23_amp)")
     parser.add_argument("--fps", type=_positive_float, help="Override source FPS; required for CSV files")

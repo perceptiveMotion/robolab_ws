@@ -33,13 +33,13 @@ MOTION_WEIGHTS = dict.fromkeys(
         "move_r",
         "neutral_walk_ff_180_R_002__A534",
         "neutral_walk_ff_180_R_002__A534_M",
-        # "stairs_climbing_down_loop_R_001__A300",
+        "stairs_climbing_down_loop_R_001__A300",
         "stairs_climbing_down_loop_R_102__A301_M",
         "stairs_climbing_down_stop_R_001__A300",
         "stairs_climbing_down_stop_R_103__A301",
-        # "stairs_climbing_jog_down_loop_R_001__A300",
-        # "stairs_climbing_jog_down_stop_R_001__A300",
-        # "stairs_climbing_jog_up_start_R_001__A300",
+        "stairs_climbing_jog_down_loop_R_001__A300",
+        "stairs_climbing_jog_down_stop_R_001__A300",
+        "stairs_climbing_jog_up_start_R_001__A300",
         "stairs_climbing_up_start_R_001__A300",
         "stand_still",
         "turn_l",
@@ -79,7 +79,12 @@ class G1ParkourEnvCfg(ParkourEnvCfg):
         self.scene.camera.prim_path = "{ENV_REGEX_NS}/Robot/(?!.*torso_link[/]).*torso_link"
         self.scene.camera.offset.pos = (0.08, 0.0, 0.40)
         self.scene.camera.offset.rot = (0.0, 0.5, 0.0, 0.866)
-        self.scene.camera.mesh_prim_paths.extend(get_link_prim_targets(G1_23DOF_LINKS))
+        self.scene.camera.mesh_prim_paths.extend(
+            get_link_prim_targets(
+                G1_23DOF_LINKS,
+                mesh_names={"torso_link": "torso_link_23dof_rev_1_0"},
+            )
+        )
 
         self.motion_data.motion_dataset.motion_data_dir = os.path.join(
             ROBOLAB_ROOT_DIR, "data", "motions", "g1_23_amp"

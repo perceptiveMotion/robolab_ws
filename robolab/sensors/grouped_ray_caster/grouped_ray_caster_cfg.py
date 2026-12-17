@@ -23,20 +23,23 @@ def get_link_prim_targets(
     prefix: str = "/World/envs/env_.*/Robot/",
     suffix: str | None = None,
     is_shared=True,  # whether the target prim is assumed to be the same mesh across all environments.
+    mesh_names: dict[str, str] | None = None,
     **kwargs: dict,
 ) -> list[MultiMeshRayCasterCfg.RaycastTargetCfg]:
     """Target each link's visuals in both flat USD and hierarchical URDF-converter layouts.
 
     A custom suffix keeps the caller's path convention. The default targets either the
-    legacy ``visuals`` container or the converted visual named after its link.
+    legacy ``visuals`` container or a converted visual. ``mesh_names`` maps body names
+    to visual mesh names when the asset does not use the same name for both.
     """
+    mesh_names = mesh_names or {}
     return [
         MultiMeshRayCasterCfg.RaycastTargetCfg(
             prim_expr=(
                 f"{prefix}{link}{suffix}" if suffix is not None
                 else (
                     f"{prefix}(?!.*{re.escape(link)}[/]{re.escape(link)}[/])"
-                    f".*{re.escape(link)}[/](?:visuals|{re.escape(link)})"
+                    f".*{re.escape(link)}[/](?:visuals|{re.escape(mesh_names.get(link, link))})"
                 )
             ),
             is_shared=is_shared,

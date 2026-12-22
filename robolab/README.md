@@ -26,15 +26,22 @@ parkour_g1 不继承、不导入 manager_based/parkour；删除该旧任务目�
 旧 parkour 目录没有被删除；若存在，仍由 robolab.tasks 的自动发现机制注册。
 manager_based/__init__.py 不再强制导入旧 parkour。
 
-已准备的独立环境（不修改原 conda 环境）：
-  /home/haitao/ISAAC/env_robolab_g1_23
-  Python 3.12；IsaacLab 3.0.0；Newton 1.6.1；RSL-RL 5.5.1；Torch 2.11.0 / CUDA 13.0。
-  本仓库已 editable 安装。PPO/AMP 扩展在本仓库，不覆盖旧 RSL-RL fork。
+当前默认训练环境（2026-12-18 重建）：
+  conda activate roblab
+  路径：/home/haitao/anaconda3/envs/roblab。
+  旧 Python 3.11 环境已备份为 roblab_orig，可单独激活，不作为当前 G1 的训练环境。
+  Python 3.12.13；IsaacLab 3.0.0；Newton 1.6.1；RSL-RL 5.5.1；
+  Torch 2.11.0+cu130 / CUDA 13.0；TensorBoard 2.22.0。
+  本仓库已 editable 安装。PPO/AMP 扩展在本仓库；RSL-RL 5.5.1 已切换为
+  本仓库 rsl_rl/ 的 editable 安装，运行时保留 rsl_rl.models.encoder_model 导入。
+  不导入另一个 RoboLab 工作区；环境重建的历史上游安装记录见后文。
   新 SDK 的无界面参数为 --viz none，不是 --headless。
+  历史独立环境 /home/haitao/ISAAC/env_robolab_g1_23 仍保留，未修改。
 
 播放最新已保存策略（在远程机器的图形桌面终端执行）：
 
-  source /home/haitao/ISAAC/env_robolab_g1_23/bin/activate
+  source /home/haitao/anaconda3/etc/profile.d/conda.sh
+  conda activate roblab
   cd /home/haitao/dev_thsHumanoidRobot_ws/robolab_ws
   CUDA_VISIBLE_DEVICES=0 python -u scripts/rsl_rl/play.py \
     --task G1_23DoF-Parkour-Play --num_envs 1 \
@@ -42,37 +49,69 @@ manager_based/__init__.py 不再强制导入旧 parkour。
 
   不传 --checkpoint，按 load_run/load_checkpoint 自动选择最新训练目录和权重。
   固定某个权重时，额外传 --checkpoint /absolute/path/model_N.pt。
-  当前训练使用 GPU1 且显存紧张，播放选择空闲的物理 GPU0；请勿停止训练。
+  播放初始化和策略加载、导出完成后，终端保留
+  [INFO] Loaded policy checkpoint: /absolute/path/model_N.pt
+  该信息在启动进度界面关闭后打印，不再被启动日志捕获并丢弃。
+  自动选择只在启动时执行，不会随训练产生新 checkpoint 自动切换权重。
+  默认播放时，G1_23DoF-Parkour 和 G1_23DoF-Parkour-Play 均关闭各子地形的
+  随机边界隔墙；地形类型、难度行、台阶和沟槽保持不变。训练仍使用原有隔墙概率。
+  此调整通过任务的 play_mode() 生效，不修改训练配置或已有 checkpoint。
+  如需按带隔墙的训练配置播放，可额外传 --train_env_cfg。
+  播放前用 nvidia-smi 确认所选物理 GPU 的显存；请勿据此停止其他已有任务。
   纯 SSH 没有图形显示会话时不能弹出窗口；无窗口验证可改为 --viz none。
   播放只恢复 actor，并先在 CPU 反序列化，避免恢复训练用 AMP replay/优化器。
   已无窗口实测：自动加载最新目录的 model_100.pt，执行五步真实策略推理与
   Newton 仿真，23 维动作和关节状态均为有限数，策略导出成功。
 
-训练指令（正式任务已在运行；不要重复启动同一训练）：
+播放导出兼容性修复（2026-12-18）：
+  保留 from rsl_rl.models.encoder_model import EncoderModel 的真实运行时导入，
+  不放入 TYPE_CHECKING，不通过假模块、异常捕获或改名绕过。
+  原环境装的是不包含该模块的上游包；现安装本仓库内的 RSL-RL 5.5.1：
+    python -m pip install --no-deps --no-build-isolation -e ./rsl_rl
+  此命令在 roblab 环境、仓库根目录运行；按旧环境快照重建后也需执行。
+  原包和 dist-info 已备份到：
+    /home/haitao/dev_thsHumanoidRobot_ws/rsl_rl_import_repair_ubaatfwp/
+  string_to_callable 的 module:attribute 格式本身正确，原 ValueError 包装的是
+  导出模块内部的导入异常。仓库版 OnPolicyRunner.export_policy_to_onnx
+  同样只接受 path、filename、verbose，调用时移除不支持的 external_data 参数。
+  G1 仍使用 robolab.learning.encoder_moe_model.EncoderMoEModel，
+  未更换策略架构、权重、奖励、执行器、PPO/AMP 参数或 Torch/IsaacLab/CUDA。
+  在 roblab 中使用原 play.py 入口、G1_23DoF-Parkour、1 环境、GPU1、
+  --viz none 和 2026-12-18_11-57-15/model_1100.pt 完成验证：
+  JIT 可加载，完整策略、深度编码器、latent actor 的 ONNX 均通过 checker；
+  随后运行 10 步真实策略推理和 Newton 仿真，观测及 23 维关节位置均有限。
+  导出写入临时目录后清理，未覆盖原导出产物；深度编码器现有 4 项测试通过。
+  此次未验证图形窗口，也不代表已收敛或长期播放稳定性。
+  当前 pip check 另报告 isaacsim-asset-isolated/isaacsim-robot-schema 6.2.0.0
+  与 newton-usd-schemas 0.9.0、usd-exchange 3.0.1、usd-optimize 1.3.1
+  的版本约束冲突；本次未安装、卸载或修改这些包，不宣称环境依赖检查通过。
 
-  source /home/haitao/ISAAC/env_robolab_g1_23/bin/activate
+训练指令（手动启动；先确认没有重复训练和显存冲突）：
+
+  source /home/haitao/anaconda3/etc/profile.d/conda.sh
+  conda activate roblab
   cd /home/haitao/dev_thsHumanoidRobot_ws/robolab_ws
   CUDA_VISIBLE_DEVICES=1 python -u scripts/rsl_rl/train.py \
     --task G1_23DoF-Parkour \
     --num_envs 2048 --max_iterations 30000 \
     --device cuda:0 --logger tensorboard --viz none \
-    --run_name g1_23_standalone_stable_pd
+    --run_name g1_23_roblab
 
 CUDA_VISIBLE_DEVICES=1 选择物理 GPU1；程序内 cuda:0 为该卡的逻辑编号。
-启动修复验证使用空闲 GPU0；原有 GPU1 正式训练没有被停止或重启。
+本次重建在物理 GPU1 完成短训练后正常退出；未停止或重启其他训练进程。
 
 历史持久会话（仅在 tmux ls 仍列出该会话时使用）：
   tmux attach-session -t g1_23_30000
   按 Ctrl-b，再按 d：退出查看，不停止训练。
 
-当前正式日志和权重：
+历史正式日志和权重（不是本次环境重建的短训练）：
   logs/g1_23_30000_console_active.log
   logs/rsl_rl/g1_23_parkour/2026-12-10_20-19-56_g1_23_standalone_stable_pd/
   目录内 params/env.yaml、params/agent.yaml 保存本次完整配置；
   TensorBoard events 保存曲线；按 save_interval 保存 model_*.pt，本轮配置为 100。
   检查点包含 actor、critic、优化器、AMP 判别器/归一化、判别器优化器及 replay。
   上游迭代从 0 计数：30000 次更新对应迭代 0..29999。
-  本次从头训练，不续用早期试跑权重；早期日志保留用于排查。
+该历史任务从头训练，不续用早期试跑权重；早期日志保留用于排查。
 
 math_utils 启动错误修复：
   parkour_g1/mdp/commands/pose_velocity_command.py 补充
@@ -128,4 +167,153 @@ math_utils 启动错误修复：
   原训练命令继续使用，不需要禁用相机或修改 CUDA 设备编号。
 
 以上证明启动、仿真、优化及断点恢复可用，不代表已完成 30000 轮或步态已收敛。
+
+## roblab 环境报错原因与重建记录
+
+### 原始错误
+
+在原 roblab 中执行用户的 train.py 命令，首先报：
+
+```text
+ModuleNotFoundError: No module named 'pxr'
+```
+
+实际导入链进入了另一个项目
+`/home/haitao/dev_thsHumanoidRobot_ws/RoboLab/robolab/robolab/tasks/__init__.py`，
+随后进入旧 SDK
+`/home/haitao/ISAAC/IsaacLab-main/source/isaaclab/` 下的 mesh.py，
+由其中的 `from pxr import Usd, UsdGeom` 触发错误。
+
+根因是整套环境和 editable 路径不匹配，而不只是缺少一个 Python 模块：
+
+| 项目 | 原 roblab（现 roblab_orig） | 重建后的 roblab |
+| --- | --- | --- |
+| Python | 3.11.15 | 3.12.13，满足 setup.py 的 >=3.12,<3.13 |
+| IsaacLab | 0.54.4，指向旧 IsaacLab-main | 3.0.0，位于新环境 site-packages |
+| Torch | 2.7.0+cu128 | 2.11.0+cu130 |
+| robolab 来源 | 另一个 RoboLab 工作区 | 当前 robolab_ws/robolab |
+| RSL-RL 来源 | 当前仓库的旧 rsl_rl fork | 新环境中的上游 rsl-rl-lib 5.5.1 |
+| 无界面参数 | 原命令传 --headless | 新入口使用 --viz none |
+
+当前 train.py 调用 `isaaclab_rl.entrypoints.backends.train_rsl_rl.run`，
+不能用给旧环境单独补装 pxr 的方式替代 SDK/Python/导入路径迁移。
+未修改源代码中的训练入口、奖励、执行器、相机或 PPO/AMP 超参数来绕过错误。
+
+### 备份与最终依赖
+
+旧环境通过 conda rename 保留为：
+`/home/haitao/anaconda3/envs/roblab_orig`。
+已实际运行其 Python，确认仍为 Python 3.11.15，sys.prefix 指向 roblab_orig。
+切回旧项目可使用 `conda activate roblab_orig`；这不表示旧环境能训练当前 G1。
+
+重建首先参考已验证的独立环境依赖，然后清除了它携带的可选组件冲突：
+`isaacsim-asset-isolated==6.2.0.0` 和 `isaacsim-robot-schema==6.2.0.0`
+要求 `usd-exchange==2.3.0`，但 IsaacLab 3.0.0 要求 `3.0.1`；
+资产组件 6.2.0.1 补丁版也无法消除这个互斥约束。
+新环境不安装这两个可选组件，保留 SDK 要求的 usd-exchange 3.0.1、
+newton-usd-schemas 0.9.0 和 usd-optimize 1.3.1。
+当前任务使用 Newton 原生 MJCF，已在移除这两个组件后完成真实短训练。
+不要直接执行 `pip install isaaclab[importers]` 把冲突重新装回；
+本环境未承诺支持其他依赖这些可选组件的 Isaac Sim 导入工作流。
+
+所有重建快照保存在：
+`/home/haitao/dev_thsHumanoidRobot_ws/roblab_env_rebuild_RuZLUl/`。
+
+- `roblab_orig-environment.yml`：旧环境重建前的 conda 导出。
+- `roblab_orig-pip-freeze.txt`：旧环境重建前的 Python 包和 editable 路径。
+- `g1-working-requirements.txt`：原独立环境参考快照，含上述可选组件冲突，
+  不应当作为最终版本重新安装。
+- `roblab-repaired-conda-explicit.txt`：新环境的 conda 精确包来源。
+- `roblab-repaired-requirements.txt`：新环境最终 Python 包快照，包含当前仓库的 editable 安装。
+- `roblab-repaired-environment.yml`：新环境完整 conda/pip 导出。
+- `train-smoke.log`：本次真实训练控制台日志。
+
+### 重建命令
+
+下面提供按最终快照重新创建环境的命令；本次实际创建命令另列在代码块下方。
+当前两个环境已存在，不要重复执行重命名或覆盖备份。
+如果以后重新创建，请先保存当时的环境，并确认目标名称未被使用。
+
+```bash
+source /home/haitao/anaconda3/etc/profile.d/conda.sh
+conda deactivate
+SNAP=/home/haitao/dev_thsHumanoidRobot_ws/roblab_env_rebuild_RuZLUl
+
+# 本次原环境已完成这一步，禁止对当前新环境重复执行。
+CONDA_OFFLINE=true conda rename -n roblab roblab_orig -y
+
+# 使用最终快照重建，不使用带可选组件冲突的参考快照。
+conda create -n roblab --file "$SNAP/roblab-repaired-conda-explicit.txt" -y
+uv pip install --python /home/haitao/anaconda3/envs/roblab/bin/python \
+  --link-mode hardlink --no-deps --index-url https://pypi.org/simple \
+  -r "$SNAP/roblab-repaired-requirements.txt"
+uv pip check --python /home/haitao/anaconda3/envs/roblab/bin/python
+```
+
+完整 freeze 已固定依赖闭包，故按快照安装时使用 --no-deps，随后做一致性检查。
+本次新 conda 环境实际用以下命令创建，再安装并清理参考依赖：
+`conda create -n roblab python=3.12.13 pip --override-channels -c https://mirrors.tuna.tsinghua.edu.cn/anaconda/pkgs/main -y`。
+
+本机访问 repo.anaconda.com 被拒绝，且旧 libnsl 缓存来源记录与环境记录不一致，
+最初 conda rename 因此失败，原环境未被删除。下载清华镜像中同一版本的
+libnsl 包并核对 MD5 相同后，重新登记本地来源，再完成离线重命名：
+
+```bash
+# libnsl-2.0.0-h5eee18b_0.conda 已保存在 SNAP 中；未改变 libnsl 版本。
+conda install -n roblab --offline --force-reinstall --no-deps \
+  "$SNAP/libnsl-2.0.0-h5eee18b_0.conda" -y
+CONDA_OFFLINE=true conda rename -n roblab roblab_orig -y
+```
+
+这两条也是当时的操作记录，不要在当前已重建环境上执行。
+另将原环境中无法读取的 Kit screenshots 目录由权限 000 调整为用户可读写访问，
+以便完整备份。除此之外没有删除原环境依赖。
+远程访问 files.pythonhosted.org 部分 wheel 下载超时；
+NVIDIA 的 USD 包可通过 `--extra-index-url https://pypi.nvidia.com` 获取。
+没有修改全局 conda/pip 源配置。
+
+### 实际短训练及产物
+
+```bash
+source /home/haitao/anaconda3/etc/profile.d/conda.sh
+conda activate roblab
+cd /home/haitao/dev_thsHumanoidRobot_ws/robolab_ws
+CUDA_VISIBLE_DEVICES=1 python3 -u scripts/rsl_rl/train.py \
+  --task G1_23DoF-Parkour --num_envs=2048 \
+  --device cuda:0 --logger tensorboard --viz none \
+  --max_iterations 2 \
+  --experiment_name g1_23_roblab_rebuild_smoke --run_name roblab_py312
+```
+
+实际使用 `/home/haitao/anaconda3/envs/roblab/bin/python3`，
+在物理 GPU1 的 RTX 3090 上创建 2048 环境，完成迭代 0、1，共 98304 步，
+正常退出。最终 uv pip check 检查 203 个包，报告 All installed packages are compatible。
+第二轮 value loss = 45.8973159790，AMP discriminator loss = 0.1272886097。
+只验证启动、真实仿真和 PPO/AMP 更新可用，不代表策略收敛或长期训练稳定性。
+未启动 30000 轮任务，GPU1 在验证结束后释放。
+
+独立实验目录：
+`logs/rsl_rl/g1_23_roblab_rebuild_smoke/2026-12-18_11-31-35_roblab_py312/`。
+已核对 model_0.pt（154850771 字节）、model_1.pt（240965139 字节）、
+params/env.yaml、params/agent.yaml 和 TensorBoard events 文件实际存在。
+使用 TensorBoard EventAccumulator 读取实际事件，61 个 scalar 标签全部为有限数，
+Loss/value 与 Loss/amp/disc_loss 均包含两轮数据；未进行浏览器界面验证。
+
+启动仍有上游非致命提示：opacity 取首值、颜色替换接口将弃用、
+torch.meshgrid 将要求 indexing，以及碰撞接触缓冲区容量自动估算。
+本次未隐藏这些提示，也未为消除提示修改物理参数。
+
+### 需要撤销重建时
+
+通常只需 `conda activate roblab_orig`，即可回到旧依赖。
+只有确实要恢复旧命名时，先退出环境、停止使用这些环境的自己的进程，
+确认 roblab_g1_fixed 不存在，再执行以下命令，保留新旧两套环境而不删除：
+
+```bash
+conda deactivate
+CONDA_OFFLINE=true conda rename -n roblab roblab_g1_fixed -y
+CONDA_OFFLINE=true conda rename -n roblab_orig roblab -y
+```
+
+此回滚未执行；当前仍是 roblab = 新训练环境、roblab_orig = 旧环境备份。
 """

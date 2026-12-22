@@ -136,7 +136,6 @@ def run(argv: list[str]) -> None:
 
             screen.stage("Loading policy")
             env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
-            print(f"[INFO]: Loading model checkpoint from: {resume_path}")
             runner = create_rsl_rl_runner(env, agent_cfg)
             if args_cli.deterministic:
                 configure_seed(env_cfg.seed, torch_deterministic=True)
@@ -154,6 +153,7 @@ def run(argv: list[str]) -> None:
                 policy.reset(dones)
 
             screen.close()
+            print(f"[INFO] Loaded policy checkpoint: {resume_path}", flush=True)
             run_playback(step, dt=env.unwrapped.step_dt, args_cli=args_cli, env_cfg=env_cfg)
 
 

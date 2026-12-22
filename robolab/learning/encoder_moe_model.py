@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import torch
 from torch import nn
+from torch.utils.checkpoint import checkpoint
 from tensordict import TensorDict
 
 from rsl_rl.models import CNNModel
@@ -32,6 +33,7 @@ class DepthEncoder(nn.Module):
         last_activation: str | None = None,
         input_dtype: str = "uint8",
         input_range: tuple[float, float] = (0.0, 255.0),
+        max_batch_size: int = 0,
     ) -> None:
         super().__init__()
         paddings = paddings if paddings is not None else [0] * len(channels)
@@ -42,6 +44,9 @@ class DepthEncoder(nn.Module):
         self.input_min = float(input_range[0])
         self.input_scale = 1.0 / float(input_range[1] - input_range[0])
         self.input_dtype = input_dtype
+        if max_batch_size < 0:
+            raise ValueError("Depth encoder max_batch_size must be nonnegative (0 disables chunking).")
+        self.max_batch_size = max_batch_size
         layers = []
         in_channels, height, width = image_shape
         for out_channels, kernel, stride, padding in zip(channels, kernel_sizes, strides, paddings):
@@ -64,8 +69,26 @@ class DepthEncoder(nn.Module):
         self.output_channels = None
 
     def forward(self, depth: torch.Tensor) -> torch.Tensor:
+        if torch.jit.is_scripting():
+            return self._encode(depth)
+        if self.training and torch.is_grad_enabled() and self.max_batch_size > 0:
+            if depth.shape[0] > self.max_batch_size:
+                return self._encode_checkpointed(depth)
+        return self._encode(depth)
+
+    def _encode(self, depth: torch.Tensor) -> torch.Tensor:
         depth = (depth.float() - self.input_min) * self.input_scale
         return self.head(self.conv(depth).flatten(start_dim=1))
+
+    @torch.jit.unused
+    def _encode_checkpointed(self, depth: torch.Tensor) -> torch.Tensor:
+        # Keep byte-depth inputs, not full-batch CNN activations, for backward.
+        # Non-reentrant checkpointing also computes parameter gradients when
+        # depth is uint8 and therefore cannot require gradients.
+        return torch.cat([
+            checkpoint(self._encode, chunk, use_reentrant=False)
+            for chunk in depth.split(self.max_batch_size)
+        ], dim=0)
 
 
 class SoftMoE(nn.Module):

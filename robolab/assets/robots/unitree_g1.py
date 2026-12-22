@@ -1,97 +1,76 @@
-# Copyright (c) 2022-2025, The Isaac Lab Project Developers.
-# Copyright (c) 2025-2026, The RoboLab Project Developers.
-# All rights reserved.
-#
-# SPDX-License-Identifier: BSD-3-Clause
+# SPDX-License-Identifier: Apache-2.0
 
-"""The floating-base, 23-actuator Unitree G1 from the local MJCF asset."""
+"""Unitree G1 23DoF model and motor parameters from mjlab_carry."""
+
+import math
 
 import isaaclab.sim as sim_utils
-from isaaclab.actuators import IdealPDActuatorCfg
-from isaaclab.assets.articulation import ArticulationCfg
+from isaaclab.actuators import ImplicitActuatorCfg
+from isaaclab.assets import ArticulationCfg
 from isaaclab_newton.sim.schemas import NewtonArticulationCfg
 from isaaclab_physx.sim.schemas import PhysxArticulationCfg
 from isaaclab_tasks.utils import preset
 
 from robolab.assets import ISAAC_DATA_DIR
 
-__all__ = [
-    "G1_23DOF_CFG",
-    "G1_23DOF_LINKS",
-    "G1_23DOF_JOINT_ORDER",
-    "G1_23DOF_BODY_ORDER",
-]
+
+def _reflected_inertia(rotor_inertia: tuple[float, float, float], first_stage: float, second_stage: float) -> float:
+    motor, intermediate, output = rotor_inertia
+    return motor * (first_stage * second_stage) ** 2 + intermediate * second_stage**2 + output
 
 
-# MJCF hinge/motor order, excluding floating_base_joint. Pin both tensor orders
-# explicitly: native importer traversal is not the motion archive's coordinate order.
+def _position_actuator(
+    joints: list[str], armature: float, effort_limit: float, velocity_limit: float
+) -> ImplicitActuatorCfg:
+    frequency = math.tau * 10.0
+    damping_ratio = 2.0
+    return ImplicitActuatorCfg(
+        joint_names_expr=joints,
+        stiffness=armature * frequency**2,
+        damping=2.0 * damping_ratio * armature * frequency,
+        armature=armature,
+        effort_limit_sim=effort_limit,
+        velocity_limit_sim=velocity_limit,
+    )
+
+
+ARMATURE_5020 = _reflected_inertia((0.139e-4, 0.017e-4, 0.169e-4), 1 + 46 / 18, 1 + 56 / 16)
+ARMATURE_7520_14 = _reflected_inertia((0.489e-4, 0.098e-4, 0.533e-4), 4.5, 1 + 48 / 22)
+ARMATURE_7520_22 = _reflected_inertia((0.489e-4, 0.109e-4, 0.738e-4), 4.5, 5.0)
+
 G1_23DOF_JOINT_ORDER = (
-    "left_hip_pitch_joint",
-    "left_hip_roll_joint",
-    "left_hip_yaw_joint",
-    "left_knee_joint",
-    "left_ankle_pitch_joint",
-    "left_ankle_roll_joint",
-    "right_hip_pitch_joint",
-    "right_hip_roll_joint",
-    "right_hip_yaw_joint",
-    "right_knee_joint",
-    "right_ankle_pitch_joint",
-    "right_ankle_roll_joint",
+    "left_hip_pitch_joint", "left_hip_roll_joint", "left_hip_yaw_joint",
+    "left_knee_joint", "left_ankle_pitch_joint", "left_ankle_roll_joint",
+    "right_hip_pitch_joint", "right_hip_roll_joint", "right_hip_yaw_joint",
+    "right_knee_joint", "right_ankle_pitch_joint", "right_ankle_roll_joint",
     "waist_yaw_joint",
-    "left_shoulder_pitch_joint",
-    "left_shoulder_roll_joint",
-    "left_shoulder_yaw_joint",
-    "left_elbow_joint",
-    "left_wrist_roll_joint",
-    "right_shoulder_pitch_joint",
-    "right_shoulder_roll_joint",
-    "right_shoulder_yaw_joint",
-    "right_elbow_joint",
-    "right_wrist_roll_joint",
+    "left_shoulder_pitch_joint", "left_shoulder_roll_joint", "left_shoulder_yaw_joint",
+    "left_elbow_joint", "left_wrist_roll_joint",
+    "right_shoulder_pitch_joint", "right_shoulder_roll_joint", "right_shoulder_yaw_joint",
+    "right_elbow_joint", "right_wrist_roll_joint",
 )
+_JOINT_BODY_OVERRIDES = {
+    "waist_yaw_joint": "torso_link",
+    "left_wrist_roll_joint": "left_wrist_roll_rubber_hand",
+    "right_wrist_roll_joint": "right_wrist_roll_rubber_hand",
+}
 G1_23DOF_BODY_ORDER = (
     "pelvis",
-    "left_hip_pitch_link",
-    "left_hip_roll_link",
-    "left_hip_yaw_link",
-    "left_knee_link",
-    "left_ankle_pitch_link",
-    "left_ankle_roll_link",
-    "right_hip_pitch_link",
-    "right_hip_roll_link",
-    "right_hip_yaw_link",
-    "right_knee_link",
-    "right_ankle_pitch_link",
-    "right_ankle_roll_link",
-    "torso_link",
-    "left_shoulder_pitch_link",
-    "left_shoulder_roll_link",
-    "left_shoulder_yaw_link",
-    "left_elbow_link",
-    "left_wrist_roll_rubber_hand",
-    "right_shoulder_pitch_link",
-    "right_shoulder_roll_link",
-    "right_shoulder_yaw_link",
-    "right_elbow_link",
-    "right_wrist_roll_rubber_hand",
+    *(
+        _JOINT_BODY_OVERRIDES.get(name, name.removesuffix("_joint") + "_link")
+        for name in G1_23DOF_JOINT_ORDER
+    ),
 )
-G1_23DOF_LINKS = list(G1_23DOF_BODY_ORDER)
-
 
 G1_23DOF_CFG = ArticulationCfg(
     spawn=sim_utils.MjcfFileCfg(
-        asset_path=f"{ISAAC_DATA_DIR}/robots/unitree_g1_23dof/scene_g1_23dof.xml",
+        asset_path=f"{ISAAC_DATA_DIR}/robots/unitree_g1_23dof/g1_23dof.xml",
         usd_dir=preset(
             default=f"{ISAAC_DATA_DIR}/generated/g1_23dof/mujoco",
             isaacsim_physx=f"{ISAAC_DATA_DIR}/generated/g1_23dof/physx",
             newton_mjwarp=f"{ISAAC_DATA_DIR}/generated/g1_23dof/mujoco",
         ),
-        physics_variant=preset(
-            default="mujoco",
-            isaacsim_physx="physx",
-            newton_mjwarp="mujoco",
-        ),
+        physics_variant=preset(default="mujoco", isaacsim_physx="physx", newton_mjwarp="mujoco"),
         self_collision=True,
         fix_base=False,
         activate_contact_sensors=True,
@@ -103,94 +82,43 @@ G1_23DOF_CFG = ArticulationCfg(
             ),
             NewtonArticulationCfg(self_collision_enabled=True),
         ],
-        rigid_props=sim_utils.RigidBodyPropertiesCfg(
-            disable_gravity=False,
-            retain_accelerations=False,
-            linear_damping=0.0,
-            angular_damping=0.0,
-            max_linear_velocity=1000.0,
-            max_angular_velocity=1000.0,
-            max_depenetration_velocity=1.0,
-        ),
     ),
     init_state=ArticulationCfg.InitialStateCfg(
-        # Absolute pelvis pose, matching the MJCF root rather than adding its
-        # authored 0.793 m offset a second time during environment resets.
-        pos=(0.0, 0.0, 0.793),
+        pos=(0.0, 0.0, 0.8),
         joint_pos={
-            **dict.fromkeys(G1_23DOF_JOINT_ORDER, 0.0),
-            "left_hip_pitch_joint": -0.1,
-            "right_hip_pitch_joint": -0.1,
-            "left_knee_joint": 0.3,
-            "right_knee_joint": 0.3,
-            "left_ankle_pitch_joint": -0.2,
-            "right_ankle_pitch_joint": -0.2,
-            "left_shoulder_pitch_joint": 0.2,
-            "right_shoulder_pitch_joint": 0.2,
-            "left_shoulder_roll_joint": 0.2,
-            "right_shoulder_roll_joint": -0.2,
-            "left_elbow_joint": 1.0,
-            "right_elbow_joint": 1.0,
+            ".*_hip_pitch_joint": -0.1,
+            ".*_knee_joint": 0.3,
+            ".*_ankle_pitch_joint": -0.2,
+            ".*_shoulder_pitch_joint": 0.35,
+            ".*_elbow_joint": 0.87,
+            "left_shoulder_roll_joint": 0.18,
+            "right_shoulder_roll_joint": -0.18,
         },
         joint_vel={".*": 0.0},
     ),
-    soft_joint_pos_limit_factor=0.90,
+    soft_joint_pos_limit_factor=0.9,
     joint_ordering=G1_23DOF_JOINT_ORDER,
     body_ordering=G1_23DOF_BODY_ORDER,
-    # Explicit PD is shared by PhysX and Newton. Torque caps come from the
-    # actual MJCF actuatorfrcrange; upper-body speed limits are conservative.
     actuators={
-        "hips_and_waist": IdealPDActuatorCfg(
-            joint_names_expr=[".*_hip_(pitch|roll|yaw)_joint", "waist_yaw_joint"],
-            actuator_effort_limit=88.0,
-            actuator_velocity_limit=32.0,
-            joint_effort_limit=88.0,
-            joint_velocity_limit=32.0,
-            stiffness=100.0,
-            damping=2.5,
-            armature=0.03,
+        "arms": _position_actuator(
+            [".*_shoulder_(pitch|roll|yaw)_joint", ".*_elbow_joint", ".*_wrist_roll_joint"],
+            ARMATURE_5020, 25.0, 37.0,
         ),
-        "knees": IdealPDActuatorCfg(
-            joint_names_expr=[".*_knee_joint"],
-            actuator_effort_limit=139.0,
-            actuator_velocity_limit=20.0,
-            joint_effort_limit=139.0,
-            joint_velocity_limit=20.0,
-            stiffness=200.0,
-            damping=5.0,
-            armature=0.03,
+        "hip_pitch_yaw_and_waist": _position_actuator(
+            [".*_hip_(pitch|yaw)_joint", "waist_yaw_joint"], ARMATURE_7520_14, 88.0, 32.0,
         ),
-        "ankles": IdealPDActuatorCfg(
-            joint_names_expr=[".*_ankle_(pitch|roll)_joint"],
-            actuator_effort_limit=50.0,
-            actuator_velocity_limit=37.0,
-            joint_effort_limit=50.0,
-            joint_velocity_limit=37.0,
-            stiffness=40.0,
-            damping=2.0,
-            armature=0.01,
+        "hip_roll_and_knees": _position_actuator(
+            [".*_hip_roll_joint", ".*_knee_joint"], ARMATURE_7520_22, 139.0, 20.0,
         ),
-        "shoulders_and_elbows": IdealPDActuatorCfg(
-            joint_names_expr=[".*_shoulder_(pitch|roll|yaw)_joint", ".*_elbow_joint"],
-            actuator_effort_limit=25.0,
-            actuator_velocity_limit=20.0,
-            joint_effort_limit=25.0,
-            joint_velocity_limit=20.0,
-            stiffness=40.0,
-            damping=1.0,
-            armature=0.01,
-        ),
-        "wrists": IdealPDActuatorCfg(
-            joint_names_expr=[".*_wrist_roll_joint"],
-            actuator_effort_limit=25.0,
-            actuator_velocity_limit=20.0,
-            joint_effort_limit=25.0,
-            joint_velocity_limit=20.0,
-            stiffness=10.0,
-            damping=0.5,
-            # Stable explicit PD at the task's 200 Hz physics rate, including gain randomization.
-            # 0.001 produces alternating saturated torques even at a fixed nominal target.
-            armature=0.01,
+        # Each ankle uses two 5020 motors through a parallel linkage.
+        "ankles": _position_actuator(
+            [".*_ankle_(pitch|roll)_joint"], 2.0 * ARMATURE_5020, 50.0, 37.0,
         ),
     },
 )
+
+G1_23DOF_ACTION_SCALE = {
+    joint_pattern: 0.25 * actuator.effort_limit_sim / actuator.stiffness
+    for actuator in G1_23DOF_CFG.actuators.values()
+    for joint_pattern in actuator.joint_names_expr
+}

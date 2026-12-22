@@ -11,7 +11,7 @@ import os
 import torch
 import torch.nn as nn
 
-from robolab.learning.encoder_moe_model import EncoderMoEModel
+from rsl_rl.models.encoder_model import EncoderModel
 from rsl_rl.runners import OnPolicyRunner
 
 
@@ -47,6 +47,7 @@ def export_policy(runner: OnPolicyRunner, path: str) -> None:
             export_mod,
             dummy_input,
             os.path.join(path, "depth_parkour.onnx"),
+            external_data=False,
             opset_version=18,
             input_names=["input"],
             output_names=["output"],
@@ -56,6 +57,7 @@ def export_policy(runner: OnPolicyRunner, path: str) -> None:
         actor,
         torch.zeros(1, policy.obs_dim + policy.cnn_latent_dim),
         os.path.join(path, "parkour.onnx"),
+        external_data=False,
         opset_version=18,
         input_names=["input"],
         output_names=["output"],
@@ -64,7 +66,7 @@ def export_policy(runner: OnPolicyRunner, path: str) -> None:
 
 
 class _LatentPolicyExporter(nn.Module):
-    def __init__(self, model: EncoderMoEModel) -> None:
+    def __init__(self, model: EncoderModel) -> None:
         super().__init__()
         self.vector_dim = model.obs_dim
         self.normalizer = copy.deepcopy(model.obs_normalizer)

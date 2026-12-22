@@ -178,7 +178,9 @@ class OnPolicyRunner:
         traced_model = torch.jit.script(jit_model)
         traced_model.save(save_path)
 
-    def export_policy_to_onnx(self, path: str, filename: str = "policy.onnx", verbose: bool = False) -> None:
+    def export_policy_to_onnx(
+        self, path: str, filename: str = "policy.onnx", verbose: bool = False, *, external_data: bool = False
+    ) -> None:
         """Export the model into an ONNX file."""
         onnx_model = self.alg.get_policy().as_onnx(verbose=verbose)
         onnx_model.to("cpu")
@@ -194,6 +196,7 @@ class OnPolicyRunner:
             onnx_model.get_dummy_inputs(),  # type: ignore
             save_path,
             export_params=True,
+            external_data=external_data,
             opset_version=18,
             verbose=verbose,
             input_names=onnx_model.input_names,  # type: ignore

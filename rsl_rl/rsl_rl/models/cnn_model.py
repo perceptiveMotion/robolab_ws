@@ -197,6 +197,13 @@ class _TorchCNNModel(nn.Module):
         pass
 
 
+def _as_cnn_input(cnn: nn.Module, obs: torch.Tensor) -> torch.Tensor:
+    """Quantize float depth in [0, 1] when the encoder contract is uint8."""
+    if getattr(cnn, "input_dtype", None) == "uint8" and obs.dtype != torch.uint8:
+        return obs.clamp(0.0, 1.0).mul(255.0).round().to(torch.uint8)
+    return obs
+
+
 class _OnnxCNNModel(nn.Module):
     """Exportable CNN model for ONNX."""
 
@@ -224,7 +231,7 @@ class _OnnxCNNModel(nn.Module):
 
         latent_cnn_list = []
         for i, cnn in enumerate(self.cnns):
-            latent_cnn_list.append(cnn(obs_2d[i]))
+            latent_cnn_list.append(cnn(_as_cnn_input(cnn, obs_2d[i])))
 
         latent_cnn = torch.cat(latent_cnn_list, dim=-1)
         latent = torch.cat([latent_1d, latent_cnn], dim=-1)

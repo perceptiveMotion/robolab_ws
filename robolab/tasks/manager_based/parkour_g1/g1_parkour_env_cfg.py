@@ -8,9 +8,10 @@ import os
 
 from isaaclab.managers import EventTermCfg as EventTerm, SceneEntityCfg
 from isaaclab.utils import configclass
+from isaaclab_visualizers.newton import NewtonGLVisualizerCfg
 
 from robolab import ROBOLAB_ROOT_DIR
-from robolab.assets.robots.unitree_g1 import G1_23DOF_CFG, G1_23DOF_LINKS
+from robolab.assets.robots.unitree_g1 import G1_23DOF_ACTION_SCALE, G1_23DOF_BODY_ORDER, G1_23DOF_CFG
 from robolab.sensors import Grid3dPointsGeneratorCfg, get_link_prim_targets
 from robolab.tasks.direct.base import mdp as locomotion_mdp
 from .parkour_env_cfg import ROUGH_TERRAINS_CFG, ParkourEnvCfg
@@ -68,6 +69,22 @@ class G1ParkourEnvCfg(ParkourEnvCfg):
         # Keep each config's terrain curriculum independent of RPO and play configs.
         self.scene.terrain.terrain_generator = copy.deepcopy(ROUGH_TERRAINS_CFG)
         self.scene.robot = G1_23DOF_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+        self.actions.joint_pos.scale = G1_23DOF_ACTION_SCALE.copy()
+        # G1's foot/terrain contacts can exceed 1024 constraint rows on resets.
+        # njmax is per world; leave the shared contact-pool allocation unchanged.
+        self.sim.physics.newton_mjwarp.solver_cfg.njmax = 4096
+        self.sim.physics.default.solver_cfg.njmax = 4096
+        self.sim.visualizer_cfgs = [
+            NewtonGLVisualizerCfg(
+                class_type="robolab.tasks.manager_based.parkour_g1.visualizer:G1ParkourVisualizer",
+                eye=(3.0, -3.0, 2.5),
+                lookat=(0.0, 0.0, 0.0),
+                enable_markers=False,
+                enable_live_plots=False,
+                streaming_view=False,
+                background_color=(0.30, 0.55, 0.82),
+            ),
+        ]
         self.scene.height_scanner.prim_path = "{ENV_REGEX_NS}/Robot/(?!.*pelvis[/]).*pelvis"
         self.scene.leg_volume_points.points_generator = FEET_VOLUME_POINTS_GRID
         self.scene.knee_volume_points.points_generator = KNEE_VOLUME_POINTS_GRID
@@ -81,7 +98,7 @@ class G1ParkourEnvCfg(ParkourEnvCfg):
         self.scene.camera.offset.rot = (0.0, 0.5, 0.0, 0.866)
         self.scene.camera.mesh_prim_paths.extend(
             get_link_prim_targets(
-                G1_23DOF_LINKS,
+                G1_23DOF_BODY_ORDER,
                 mesh_names={"torso_link": "torso_link_23dof_rev_1_0"},
             )
         )
@@ -125,25 +142,30 @@ class G1ParkourEnvCfg(ParkourEnvCfg):
             params={"foot_body_names": ("left_ankle_roll_link", "right_ankle_roll_link")},
         )
 
+    def play_mode(self):
+        """Remove tile boundary walls only for playback."""
+        super().play_mode()
+        for sub_cfg in self.scene.terrain.terrain_generator.sub_terrains.values():
+            sub_cfg.wall_prob = [0.0, 0.0, 0.0, 0.0]
+
 
 @configclass
 class G1ParkourEnvCfg_PLAY(G1ParkourEnvCfg):
     def __post_init__(self):
         super().__post_init__()
-        self.scene.num_envs = 10
+        self.scene.num_envs = 1
         self.scene.env_spacing = 2.5
         self.episode_length_s = 10
         self.terminations.root_height = None
         self.commands.base_velocity.resampling_time_range = (8.0, 12.0)
         self.commands.base_velocity.rel_standing_envs = 0.0
-        terrain = self.scene.terrain.terrain_generator
-        terrain.num_rows = 1
-        terrain.num_cols = 1
-        for sub_terrain in terrain.sub_terrains.values():
-            sub_terrain.wall_prob = [0.0, 0.0, 0.0, 0.0]
-        self.scene.leg_volume_points.debug_vis = True
-        self.scene.knee_volume_points.debug_vis = True
-        self.commands.base_velocity.debug_vis = True
+        # Keep the training terrain types and difficulty rows; play_mode removes walls.
+        self.scene.leg_volume_points.debug_vis = False
+        self.scene.knee_volume_points.debug_vis = False
+        self.commands.base_velocity.debug_vis = False
+        # Size playback contacts without increasing the 2048-env training allocation.
+        self.sim.physics.newton_mjwarp.solver_cfg.nconmax = 256
+        self.sim.physics.default.solver_cfg.nconmax = 256
         self.events.physics_material = None
         self.events.reset_robot_joints.params = {
             "position_range": (0.0, 0.0),

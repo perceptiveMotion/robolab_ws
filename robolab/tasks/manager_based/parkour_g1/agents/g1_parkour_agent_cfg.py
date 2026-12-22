@@ -61,6 +61,8 @@ class G1EncoderMoEModelCfg(RslRlMLPModelCfg):
         "last_activation": "ReLU",
         "input_dtype": "uint8",
         "input_range": (0.0, 255.0),
+        # Bound CNN activation memory without changing PPO mini-batches or mirror loss.
+        "max_batch_size": 512,
     }
 
 

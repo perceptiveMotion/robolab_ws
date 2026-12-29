@@ -5,7 +5,7 @@ r"""G1 23DoF 独立 Parkour 训练（远程 192.168.32.3）。
 资产：data/robots/unitree_g1_23dof/scene_g1_23dof.xml，浮动 pelvis、23 个动作、24 个刚体。
 动作：data/motions/g1_23_amp，16 段 / 10865 帧，120 Hz，源四元数 wxyz。
 加载时按真实 joint_names 重排并转换为 SDK 的 xyzw；6 关键体顺序为双脚、
-双手腕、双膝，使用真实 Newton FK，不用旧机器人关键体或伪造缓存。
+双膝、双手腕，与 LC 一致；使用真实 Newton FK，不用旧机器人关键体或伪造缓存。
 
 配置与扩展位置：
   robolab/assets/robots/unitree_g1.py                       机器人 / PD / 关节顺序
@@ -18,13 +18,50 @@ r"""G1 23DoF 独立 Parkour 训练（远程 192.168.32.3）。
   robolab/tasks/manager_based/parkour_g1/mdp/symmetry/g1.py  按关节名称的 G1 镜像
   robolab/tasks/manager_based/parkour_g1/agents/g1_parkour_agent_cfg.py  PPO/AMP 参数
   robolab/tasks/manager_based/parkour_g1/agents/exporter.py 策略导出
-  robolab/learning/encoder_moe_model.py                    uint8 深度 CNN + 四专家 MoE
-  robolab/learning/ppo_amp.py                              上游 PPO + 真实 AMP 判别器
+  rsl_rl/rsl_rl/models/encoder_model.py                   uint8 深度 CNN + 四专家 MoE
+  rsl_rl/rsl_rl/algorithms/ppo_amp.py                     PPO + AMP 判别器
+  rsl_rl/rsl_rl/extensions/symmetry.py                    镜像增强 / PPO 前向结果复用
 
 parkour_g1 不继承、不导入 manager_based/parkour；删除该旧任务目录不影响 G1。
 通用 AMP 环境/动作数据管理器、robolab.sensors、terrains、utils 仍为公共基础设施。
 旧 parkour 目录没有被删除；若存在，仍由 robolab.tasks 的自动发现机制注册。
 manager_based/__init__.py 不再强制导入旧 parkour。
+
+LC 训练配置对齐（2026-12-23）：
+  对齐参考仓库 parkour/g1_parkour_env_cfg.py 的 G1ParkourEnvCfg 基类及
+  G1ParkourRunnerCfg；不引入 Backward、StairEntry、Width 等额外实验任务。
+  任务 ID 和独立 parkour_g1 结构保持不变，RSL-RL 实现从本仓库 rsl_rl/ 加载，
+  不再使用 robolab.learning；已删除没有其他调用者的旧 MoE 和 PPOAMP 实现。
+  actor.obs_normalization=True，4 专家、[256,128,64]，CNN 参数与 LC 一致；
+  AMP 判别器 [512,256]，启用 mixed precision 和 reuse_actor_mean 镜像前向复用。
+  相机 xyzw=(0.004363309284746571,0.4067366430758002,0,0.9135367613482678)，
+  安装位置 (0.049,0.01,0.438)，俯仰随机化 ±5°；仅发射裁剪后的 32×18 深度射线，
+  保留原焦距和裁剪后的主点，8 帧深度历史的策略输入不变。
+  采用 LC 足部 22×9×3 / 膝部 10×10×31 网格及对应足部扫描范围，
+  姿态和角速度惩罚参考 torso_link；link mass 随机化只匹配左右肢体，
+  移除 LC 没有的额外 foot_torsional_friction 事件；Newton nconmax=256、njmax=2048。
+  本地 g1_23_amp 目录保留：实际核对 16 个文件均为 120 Hz、23 关节、wxyz；
+  loader 按双脚、双膝、双手腕顺序重算示范 FK，不把归档误当 xyzw 或仅改目录名。
+  新实验目录 logs/rsl_rl/g1_parkour_amp，save_interval=2000。
+  旧自定义 actor 的 gate/normalizer、AMP 判别器结构与新配置不兼容，
+  应从头训练或加载匹配 LC 结构的完整检查点，不能直接续训旧 model_*.pt；
+  不使用 strict=False 掩盖缺失参数。配置对齐不等于重新得到相同权重或相同步态。
+
+  已验证（roblab 环境、物理 GPU1，没有停止其他训练）：
+    原 train.py 入口，16 环境、1 次更新、384 步；烟测仅通过 CLI 将地形缩至 1×1。
+    value loss=0.0492，symmetry loss=0.0030，AMP discriminator loss=0.6729，
+    四专家门控占比分别约为 0.225、0.295、0.270、0.210，actor normalizer 的 count=384。
+    检查点：logs/rsl_rl/g1_parkour_amp/2026-12-23_21-50-39_lc_alignment_smoke/model_0.pt。
+    通过 play.py 使用的创建/加载/导出链路，加载该检查点后执行 20 步 Newton 仿真；
+    观测 [1,624]、uint8 深度 [1,8,18,32]、动作 [1,23]，动作和关节位置均有限。
+    JIT、完整 ONNX、深度编码器和 latent actor ONNX 均导出成功，
+    三个 ONNX 通过 checker，并用 onnx.reference 实际推理；
+    完整/拆分 ONNX 与 PyTorch 动作最大绝对误差 1.54e-8，JIT 误差 1.49e-8。
+    完整策略 ONNX 为 57 节点，obs[1,624]+depth[1,8,18,32] -> actions[1,23]。
+    unittest discover 的全部 3 个 G1 测试通过，涵盖运动学镜像、
+    镜像前向复用的损失/梯度等价及所有机器人视觉网格的单次自遮挡绑定。
+    临时导出目录已自动清理；没有验证图形窗口、长期训练或已收敛跑酷表现。
+    上述 model_0.pt 仅为链路烟测权重，不应作为已训练好的部署策略。
 
 当前默认训练环境（2026-12-18 重建）：
   conda activate roblab
@@ -32,8 +69,8 @@ manager_based/__init__.py 不再强制导入旧 parkour。
   旧 Python 3.11 环境已备份为 roblab_orig，可单独激活，不作为当前 G1 的训练环境。
   Python 3.12.13；IsaacLab 3.0.0；Newton 1.6.1；RSL-RL 5.5.1；
   Torch 2.11.0+cu130 / CUDA 13.0；TensorBoard 2.22.0。
-  本仓库已 editable 安装。PPO/AMP 扩展在本仓库；RSL-RL 5.5.1 已切换为
-  本仓库 rsl_rl/ 的 editable 安装，运行时保留 rsl_rl.models.encoder_model 导入。
+  本仓库已 editable 安装。G1 的 actor 和 PPO/AMP 均使用本仓库 rsl_rl/，
+  RSL-RL 5.5.1 的 editable 安装已实际解析到该目录，未修改训练环境的包安装。
   不导入另一个 RoboLab 工作区；环境重建的历史上游安装记录见后文。
   新 SDK 的无界面参数为 --viz none，不是 --headless。
   历史独立环境 /home/haitao/ISAAC/env_robolab_g1_23 仍保留，未修改。
@@ -53,17 +90,15 @@ manager_based/__init__.py 不再强制导入旧 parkour。
   [INFO] Loaded policy checkpoint: /absolute/path/model_N.pt
   该信息在启动进度界面关闭后打印，不再被启动日志捕获并丢弃。
   自动选择只在启动时执行，不会随训练产生新 checkpoint 自动切换权重。
-  默认播放时，G1_23DoF-Parkour 和 G1_23DoF-Parkour-Play 均关闭各子地形的
-  随机边界隔墙；地形类型、难度行、台阶和沟槽保持不变。训练仍使用原有隔墙概率。
-  此调整通过任务的 play_mode() 生效，不修改训练配置或已有 checkpoint。
-  如需按带隔墙的训练配置播放，可额外传 --train_env_cfg。
+  G1_23DoF-Parkour-Play 对齐 LC：1×1 地形、初始等级 0、无随机边界隔墙，
+  默认 10 环境，可用 --num_envs 覆盖。G1_23DoF-Parkour 保留训练地形和隔墙概率。
+  要按训练配置播放，使用 G1_23DoF-Parkour 并传 --train_env_cfg。
   播放前用 nvidia-smi 确认所选物理 GPU 的显存；请勿据此停止其他已有任务。
   纯 SSH 没有图形显示会话时不能弹出窗口；无窗口验证可改为 --viz none。
   播放只恢复 actor，并先在 CPU 反序列化，避免恢复训练用 AMP replay/优化器。
-  已无窗口实测：自动加载最新目录的 model_100.pt，执行五步真实策略推理与
-  Newton 仿真，23 维动作和关节状态均为有限数，策略导出成功。
+  当前 LC 对齐后的训练、检查点、仿真与导出验证见上方；旧检查点的历史验证见下方。
 
-播放导出兼容性修复（2026-12-18）：
+历史播放导出兼容性修复（2026-12-18，切换 LC 之前）：
   保留 from rsl_rl.models.encoder_model import EncoderModel 的真实运行时导入，
   不放入 TYPE_CHECKING，不通过假模块、异常捕获或改名绕过。
   原环境装的是不包含该模块的上游包；现安装本仓库内的 RSL-RL 5.5.1：
@@ -74,8 +109,8 @@ manager_based/__init__.py 不再强制导入旧 parkour。
   string_to_callable 的 module:attribute 格式本身正确，原 ValueError 包装的是
   导出模块内部的导入异常。仓库版 OnPolicyRunner.export_policy_to_onnx
   同样只接受 path、filename、verbose，调用时移除不支持的 external_data 参数。
-  G1 仍使用 robolab.learning.encoder_moe_model.EncoderMoEModel，
-  未更换策略架构、权重、奖励、执行器、PPO/AMP 参数或 Torch/IsaacLab/CUDA。
+  当时 G1 使用 robolab.learning.encoder_moe_model.EncoderMoEModel，
+  当时未更换策略架构、权重、奖励、执行器、PPO/AMP 参数或 Torch/IsaacLab/CUDA。
   在 roblab 中使用原 play.py 入口、G1_23DoF-Parkour、1 环境、GPU1、
   --viz none 和 2026-12-18_11-57-15/model_1100.pt 完成验证：
   JIT 可加载，完整策略、深度编码器、latent actor 的 ONNX 均通过 checker；

@@ -30,7 +30,7 @@ CUDA_VISIBLE_DEVICES=0,1 python3 -u -m torch.distributed.run \
   --logger tensorboard \
   --viz none \
   --run_timestamp "$(date +%Y-%m-%d_%H-%M-%S)"        \
-  --checkpoint logs/rsl_rl/g1_23_parkour/2026-12-19_16-48-49/model_17400.pt
+  --checkpoint logs/rsl_rl/g1_23_parkour/2026-12-23_10-05-04/model_24200.pt
 
 
 
@@ -38,6 +38,7 @@ CUDA_VISIBLE_DEVICES=0,1 python3 -u -m torch.distributed.run \
 # 播放play指令
 python scripts/rsl_rl/play.py --task=G1_23DoF-Parkour --num_envs=1  --checkpoint logs/rsl_rl/g1_23_parkour/2026-12-18_20-07-03
 
+python scripts/rsl_rl/play.py --task=G1_23DoF-Parkour --num_envs=1 --visualizer none
 
 
 

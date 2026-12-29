@@ -39,6 +39,7 @@ class Symmetry:
         use_data_augmentation: bool = False,
         use_mirror_loss: bool = False,
         mirror_loss_coeff: float = 0.0,
+        reuse_actor_mean: bool = False,
     ) -> None:
         """Initialize the symmetry extension.
 
@@ -49,12 +50,15 @@ class Symmetry:
             use_data_augmentation: Whether to append mirrored samples to every mini-batch.
             use_mirror_loss: Whether to add an auxiliary mirror loss term to the loss function.
             mirror_loss_coeff: Scaling factor applied to the mirror loss when :attr:`use_mirror_loss` is True.
+            reuse_actor_mean: Reuse PPO's augmented forward for deterministic networks whose distribution
+                mean equals their deterministic output (no dropout or stateful layers).
         """
         # Symmetry parameters
         self.env = env
         self.use_data_augmentation = use_data_augmentation
         self.use_mirror_loss = use_mirror_loss
         self.mirror_loss_coeff = mirror_loss_coeff
+        self.reuse_actor_mean = reuse_actor_mean
 
         # Resolve the augmentation function
         self.data_augmentation_func = resolve_callable(data_augmentation_func)
@@ -101,8 +105,11 @@ class Symmetry:
         if not self.use_data_augmentation:
             batch.observations, _ = self.data_augmentation_func(env=self.env, obs=batch.observations, actions=None)
 
-        # Action means predicted by the actor on the augmented observation batch
-        mean_actions = actor(batch.observations.detach().clone())
+        # Reuse PPO's augmented predictions without detaching the mirrored side.
+        if self.use_data_augmentation and self.reuse_actor_mean:
+            mean_actions = actor.output_mean
+        else:
+            mean_actions = actor(batch.observations.detach().clone())
 
         # Mirror the original-slice action means using the augmentation function. We use the action means here rather
         # than the sampled actions in ``batch.actions``, since the symmetry loss is defined on the policy mean.

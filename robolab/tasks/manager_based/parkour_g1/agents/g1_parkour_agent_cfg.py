@@ -36,17 +36,18 @@ class G1AmpCfg:
 
 @configclass
 class G1PpoAmpAlgorithmCfg(RslRlPpoAlgorithmCfg):
-    class_name: str = "robolab.learning.ppo_amp:PPOAMP"
+    class_name: str = "rsl_rl.algorithms.ppo_amp:PPOAMP"
     amp_cfg: G1AmpCfg = G1AmpCfg()
+    use_mixed_precision: bool = True
 
 
 @configclass
 class G1EncoderMoEModelCfg(RslRlMLPModelCfg):
-    class_name: str = "robolab.learning.encoder_moe_model:EncoderMoEModel"
+    class_name: str = "rsl_rl.models.encoder_model:EncoderMoEModel"
     num_moe_experts: int = 4
     moe_gate_hidden_dims: list[int] = []
     hidden_dims: list[int] = [256, 128, 64]
-    obs_normalization: bool = False
+    obs_normalization: bool = True
     activation: str = "elu"
     encoder_obs_groups: list[str] = ["depth"]
     encoder_cfg: dict = {
@@ -61,9 +62,12 @@ class G1EncoderMoEModelCfg(RslRlMLPModelCfg):
         "last_activation": "ReLU",
         "input_dtype": "uint8",
         "input_range": (0.0, 255.0),
-        # Bound CNN activation memory without changing PPO mini-batches or mirror loss.
-        "max_batch_size": 512,
     }
+
+
+@configclass
+class RslRlSymmetryCfg(RslRlSymmetryCfg):
+    reuse_actor_mean: bool = True
 
 
 @configclass
@@ -74,7 +78,7 @@ class G1ParkourAmpRunnerCfg(RslRlOnPolicyRunnerCfg):
     compact_depth_history = True
     depth_history_offsets = (35, 30, 25, 20, 15, 10, 5, 0)
     max_iterations = 30000
-    save_interval = 100
+    save_interval = 1000
     experiment_name = "g1_23_parkour"
     wandb_project = "g1_23_parkour"
     obs_groups = {
@@ -118,7 +122,7 @@ class G1ParkourAmpRunnerCfg(RslRlOnPolicyRunnerCfg):
             disc_learning_rate=1.0e-4,
             disc_max_grad_norm=1.0,
             amp_discriminator=G1AmpCfg.DiscriminatorCfg(
-                hidden_dims=[1024, 512],
+                hidden_dims=[512, 256],
                 activation="ReLU",
                 style_reward_scale=2.0,
                 task_style_lerp=0.3,

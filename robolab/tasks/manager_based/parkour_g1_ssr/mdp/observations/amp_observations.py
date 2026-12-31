@@ -102,7 +102,7 @@ def ref_root_projected_gravity(
     ref_root_quat = animation_term.get_root_quat() # shape: (num_envs, num_steps, 4)
     gravity_vec = torch.tensor([0.0, 0.0, -1.0], device=ref_root_quat.device).unsqueeze(0).unsqueeze(0)  # shape: (1, 1, 3)
     projected_gravity = math_utils.quat_apply_inverse(
-        ref_root_quat, gravity_vec.expand(num_envs, -1, -1)
+        ref_root_quat, gravity_vec.expand(num_envs, ref_root_quat.shape[1], -1)
     )  # shape: (num_envs, num_steps, 3)
     
     if flatten_steps_dim:

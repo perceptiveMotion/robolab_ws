@@ -1,56 +1,49 @@
-# Copyright (c) 2025-2026, The RoboLab Project Developers.
-# SPDX-License-Identifier: BSD-3-Clause
-
-"""G1 parkour AMP environment with its task-local multi-group reward manager."""
-
-from __future__ import annotations
+"""Keep the AMP loader and its FK, route reference clips by terrain family."""
 
 import torch
-
-from isaaclab.envs import VecEnvStepReturn
-
 from robolab.tasks.manager_based.amp.amp_env import AmpEnv
-from .managers import DummyRewardCfg, MultiRewardCfg, MultiRewardManager
 
 
-def _reward_dict_to_vector(rew: dict[str, torch.Tensor]) -> torch.Tensor:
-    """Stack multi-group rewards for RSL-RL, which expects a tensor (usually one column)."""
-    tensors = tuple(rew.values())
-    if not tensors:
-        raise ValueError("MultiRewardManager produced an empty reward dict.")
-    # Single group → (num_envs,) as before; multiple groups → (num_envs, num_groups)
-    out = torch.stack(tensors, dim=-1)
-    return out.squeeze(-1) if out.shape[-1] == 1 else out
+def reference_weights(names, weights):
+    # Use all available flat clips. Forward walking is a shared fallback for
+    # terrains without dedicated recordings in g1_23_amp.
+    forward = [name.startswith("neutral_walk") for name in names]
+    stairs = [name.startswith("stairs_") for name in names]
+    masks = [[not s for s in stairs], [f or s for f, s in zip(forward, stairs)], forward, forward, forward]
+    table = weights * weights.new_tensor(masks)
+    if (table.sum(-1) <= 0).any():
+        raise ValueError("Each terrain must have a nonempty reference motion pool.")
+    return table
 
 
 class ParkourEnv(AmpEnv):
-    """Same as :class:`~robolab.tasks.manager_based.amp.amp_env.AmpEnv` but swaps in
-    :class:`~robolab.tasks.manager_based.parkour_g1.managers.MultiRewardManager` when ``cfg.rewards``
-    is a :class:`~robolab.tasks.manager_based.parkour_g1.managers.MultiRewardCfg`.
-
-    Enables curriculum helpers that adjust per-environment reward weights via
-    ``get_per_env_term_weights`` / ``set_term_weight_for_envs``.
-
-    RSL-RL expects tensor rewards from ``step``; ``MultiRewardManager.compute`` returns a dict, so we
-    convert it here without touching ``rsl_rl``.
-    """
-
     def load_managers(self):
-        reward_group_cfg = None
-        if isinstance(self.cfg.rewards, MultiRewardCfg):
-            reward_group_cfg = self.cfg.rewards
-            self.cfg.rewards = DummyRewardCfg()
-
         super().load_managers()
+        animation = self.animation_manager.get_term("animation")
+        dataset = animation.motion_data_term
+        self._reference_weights = reference_weights(list(dataset.motion_weights_dict), dataset.motion_weights)
 
-        if reward_group_cfg is not None:
-            self.cfg.rewards = reward_group_cfg
-            self.reward_manager = MultiRewardManager(self.cfg.rewards, self)
-            print("[INFO] Multi Reward Manager: ", self.reward_manager)
+    def _sample_reference(self, ids):
+        animation = self.animation_manager.get_term("animation")
+        kind = self.scene.terrain.terrain_types[ids].long()
+        motion = torch.multinomial(self._reference_weights[kind], 1).squeeze(-1)
+        animation.motion_ids[ids] = motion
+        animation.motion_durations[ids] = animation.motion_data_term.get_motion_durations(motion)
 
-    def step(self, action: torch.Tensor) -> VecEnvStepReturn:
-        obs, rew, terminated, truncated, extras = super().step(action)
-        if isinstance(rew, dict):
-            rew = _reward_dict_to_vector(rew)
-            self.reward_buf = rew
-        return obs, rew, terminated, truncated, extras
+    def _reset_idx(self, env_ids):
+        super()._reset_idx(env_ids)
+        if hasattr(self, "_prev2"):
+            self._prev2[env_ids] = 0
+            self._since_single[env_ids] = 1
+        self._sample_reference(env_ids)
+        animation = self.animation_manager.get_term("animation")
+        start = animation.motion_data_term.sample_times(
+            animation.motion_ids[env_ids], truncate_time_end=animation.num_steps * self.step_dt
+        )
+        animation.motion_fetch_time[env_ids] = start[:, None] + animation.step_indices * self.step_dt
+        animation._fetch_motion_data(env_ids)
+
+    def step(self, action):
+        # AnimationManager.update samples a fresh window after the physics step.
+        self._sample_reference(slice(None))
+        return super().step(action)

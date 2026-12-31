@@ -4,7 +4,6 @@
 """Unitree G1 23-DoF parkour with the local 120 Hz AMP motion archive."""
 
 import copy
-import math
 import os
 
 from isaaclab.managers import SceneEntityCfg
@@ -13,7 +12,7 @@ from isaaclab_visualizers.newton import NewtonGLVisualizerCfg
 
 from robolab import ROBOLAB_ROOT_DIR
 from robolab.assets.robots.unitree_g1 import G1_23DOF_ACTION_SCALE, G1_23DOF_BODY_ORDER, G1_23DOF_CFG
-from robolab.sensors import Grid3dPointsGeneratorCfg, get_link_prim_targets
+from robolab.sensors import get_link_prim_targets
 from .parkour_env_cfg import ROUGH_TERRAINS_CFG, ParkourEnvCfg
 
 
@@ -26,7 +25,7 @@ KEY_BODY_NAMES = [
     "left_wrist_roll_rubber_hand",
     "right_wrist_roll_rubber_hand",
 ]
-AMP_NUM_STEPS = 3
+AMP_NUM_STEPS = 5
 MOTION_WEIGHTS = dict.fromkeys(
     (
         "move_back",
@@ -47,19 +46,6 @@ MOTION_WEIGHTS = dict.fromkeys(
         "turn_r",
     ),
     1.0,
-)
-
-# The seven foot capsules extend 35 mm below the ankle roll frame.
-FOOT_SOLE_HEIGHT = 0.035
-FEET_VOLUME_POINTS_GRID = Grid3dPointsGeneratorCfg(
-    x_min=-0.064, x_max=0.142, x_num=22,
-    y_min=-0.037, y_max=0.037, y_num=9,
-    z_min=-FOOT_SOLE_HEIGHT, z_max=-0.015, z_num=3,
-)
-KNEE_VOLUME_POINTS_GRID = Grid3dPointsGeneratorCfg(
-    x_min=-0.035, x_max=0.055, x_num=10,
-    y_min=-0.045, y_max=0.045, y_num=10,
-    z_min=-0.30, z_max=0.0, z_num=31,
 )
 
 
@@ -97,7 +83,7 @@ class G1ParkourEnvCfg(ParkourEnvCfg):
         self.sim.physics.default = newton
         self.sim.visualizer_cfgs = [
             NewtonGLVisualizerCfg(
-                class_type="robolab.tasks.manager_based.parkour_g1.visualizer:G1ParkourVisualizer",
+                class_type="robolab.tasks.manager_based.parkour_g1_ssr.visualizer:G1ParkourVisualizer",
                 eye=(3.0, -3.0, 2.5),
                 lookat=(0.0, 0.0, 0.0),
                 enable_markers=False,
@@ -106,22 +92,11 @@ class G1ParkourEnvCfg(ParkourEnvCfg):
                 background_color=(0.30, 0.55, 0.82),
             ),
         ]
-        self.scene.height_scanner.prim_path = "{ENV_REGEX_NS}/Robot/(?!.*pelvis[/]).*pelvis"
-        self.scene.leg_volume_points.points_generator = FEET_VOLUME_POINTS_GRID
-        self.scene.knee_volume_points.points_generator = KNEE_VOLUME_POINTS_GRID
-        foot_grid = FEET_VOLUME_POINTS_GRID
-        for scanner in (self.scene.left_height_scanner, self.scene.right_height_scanner):
-            scanner.offset.pos = ((foot_grid.x_min + foot_grid.x_max) / 2, 0.0, 20.0)
-            scanner.pattern_cfg.size = (foot_grid.x_max - foot_grid.x_min, foot_grid.y_max - foot_grid.y_min)
-            scanner.pattern_cfg.resolution = 0.01
-
         _crop_depth_rays(self.scene.camera)
         self.scene.camera.prim_path = "{ENV_REGEX_NS}/Robot/(?!.*torso_link[/]).*torso_link"
         self.scene.camera.offset.pos = (0.049, 0.01, 0.438)
         # Camera configuration uses xyzw, not deployment's wxyz.
         self.scene.camera.offset.rot = (0.004363309284746571, 0.4067366430758002, 0.0, 0.9135367613482678)
-        pitch_limit = math.radians(5.0)
-        self.events.randomize_camera_offset.params["offset_pose_ranges"]["pitch"] = (-pitch_limit, pitch_limit)
         visual_targets = get_link_prim_targets(
             G1_23DOF_BODY_ORDER, mesh_names={"torso_link": "torso_link_23dof_rev_1_0"}
         )
@@ -146,17 +121,8 @@ class G1ParkourEnvCfg(ParkourEnvCfg):
             "robot", body_names=KEY_BODY_NAMES, preserve_order=True
         )
 
-        self.rewards.rewards.feet_at_plane.params["height_offset"] = FOOT_SOLE_HEIGHT
-        self.rewards.rewards.leg_yaw_deviation.params["asset_cfg"] = SceneEntityCfg(
-            "robot", joint_names=[".*_hip_yaw_joint"]
-        )
-        for term in (
-            self.rewards.rewards.pelvis_orientation_l2,
-            self.rewards.rewards.pelvis_ang_vel_xy_l2,
-        ):
-            term.params["asset_cfg"] = SceneEntityCfg("robot", body_names="torso_link")
-        self.rewards.rewards.joint_deviation_upper_body.params["asset_cfg"] = SceneEntityCfg(
-            "robot", joint_names=[".*_shoulder_.*_joint", ".*_elbow_joint", ".*_wrist_roll_joint"]
+        self.observations.critic.state.params["asset_cfg"] = SceneEntityCfg(
+            "robot", body_names=KEY_BODY_NAMES, preserve_order=True
         )
         self.terminations.base_contact.params["sensor_cfg"] = SceneEntityCfg(
             "contact_forces", body_names=["pelvis", "torso_link"]
@@ -174,16 +140,7 @@ class G1ParkourEnvCfg_PLAY(G1ParkourEnvCfg):
         super().__post_init__()
         terrain = self.scene.terrain.terrain_generator
         terrain.num_rows = 1
-        terrain.num_cols = 1
         self.scene.terrain.max_init_terrain_level = 0
-        for sub_terrain in terrain.sub_terrains.values():
-            sub_terrain.wall_prob = [0.0] * 4
         self.scene.num_envs = 10
-        self.episode_length_s = 10.0
-        self.terminations.root_height = None
-        self.commands.base_velocity.rel_standing_envs = 0.0
-        self.scene.leg_volume_points.debug_vis = True
-        self.scene.knee_volume_points.debug_vis = True
-        self.commands.base_velocity.debug_vis = True
         self.events.physics_material = None
         self.events.reset_robot_joints.params["position_range"] = (0.0, 0.0)
